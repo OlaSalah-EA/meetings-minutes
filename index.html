@@ -1,0 +1,791 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>نظام إدارة الاجتماعات والمحاضر</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --card: #ffffff;
+      --text: #182230;
+      --muted: #5c6b7d;
+      --primary: #1d4ed8;
+      --primary-hover: #1e40af;
+      --border: #dce3ec;
+      --danger: #b91c1c;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Tahoma, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .brand h1 { margin: 0; font-size: 18px; }
+    .brand small { color: var(--muted); }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
+    button, .btn-label {
+      border: 1px solid var(--border);
+      background: var(--card);
+      color: var(--text);
+      padding: 8px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 13px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    button.primary, .btn-label.primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    button.primary:hover, .btn-label.primary:hover { background: var(--primary-hover); }
+    button.danger { color: var(--danger); border-color: #fecaca; background: #fef2f2; }
+    main { max-width: 1140px; margin: 20px auto; padding: 0 16px 40px; }
+    .breadcrumbs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 16px;
+      font-size: 14px;
+    }
+    .breadcrumbs button { padding: 4px 10px; font-size: 13px; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+      gap: 14px;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .row-form {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    input, select, textarea {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-family: inherit;
+      font-size: 14px;
+      background: #fff;
+    }
+    textarea { min-height: 76px; resize: vertical; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .tabs button.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td {
+      border-bottom: 1px solid var(--border);
+      padding: 10px 8px;
+      text-align: right;
+      vertical-align: top;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 12px;
+      background: #eef2ff;
+      color: var(--primary);
+    }
+    .empty {
+      text-align: center;
+      color: var(--muted);
+      padding: 28px 12px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+    }
+    .preview-box {
+      margin-top: 14px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      background: #fafbfd;
+    }
+    iframe.doc-frame {
+      width: 100%;
+      height: 460px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: #fff;
+    }
+    @media print {
+      header, .breadcrumbs, .tabs, .no-print { display: none !important; }
+      body { background: #fff; }
+      .panel { border: none; padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>نظام إدارة الاجتماعات والمحاضر</h1>
+      <small id="storageNote">جاهز للبدء — بدون بيانات تجريبية</small>
+    </div>
+    <div class="toolbar no-print">
+      <button onclick="goHome()">الرئيسية</button>
+      <button onclick="exportData()">تصدير JSON</button>
+      <label class="btn-label">
+        استيراد JSON
+        <input type="file" accept=".json,application/json" hidden onchange="importData(event)" />
+      </label>
+      <button onclick="window.print()">طباعة / PDF</button>
+      <button class="danger" onclick="clearAllData()">مسح الكل نهائياً</button>
+    </div>
+  </header>
+
+  <main>
+    <nav class="breadcrumbs" id="breadcrumbs"></nav>
+    <section id="app"></section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "meetings_system_v1_clean";
+    const sessionFiles = new Map();       // fileId -> { file, url }
+    const lastClearedMinutes = new Map(); // meetingId -> minutes[]
+
+    const emptyState = () => ({
+      departments: [],
+      meetings: [],
+      view: { level: "home", deptId: null, meetingId: null, tab: "agenda" }
+    });
+
+    let state = loadState();
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return emptyState();
+        const parsed = JSON.parse(raw);
+        return {
+          departments: Array.isArray(parsed.departments) ? parsed.departments : [],
+          meetings: Array.isArray(parsed.meetings) ? parsed.meetings : [],
+          view: parsed.view || { level: "home", deptId: null, meetingId: null, tab: "agenda" }
+        };
+      } catch {
+        return emptyState();
+      }
+    }
+
+    function saveState() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      document.getElementById("storageNote").textContent = "محفوظ محلياً في المتصفح";
+    }
+
+    function uid() {
+      return "id_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+    }
+
+    function goHome() {
+      state.view = { level: "home", deptId: null, meetingId: null, tab: "agenda" };
+      saveState();
+      render();
+    }
+
+    function openDept(deptId) {
+      state.view = { level: "dept", deptId, meetingId: null, tab: "agenda" };
+      saveState();
+      render();
+    }
+
+    function openMeeting(deptId, meetingId, tab = "agenda") {
+      state.view = { level: "meeting", deptId, meetingId, tab };
+      saveState();
+      render();
+    }
+
+    function clearAllData() {
+      if (!confirm("سيتم حذف جميع الأقسام والاجتماعات والقرارات نهائياً. هل أنت متأكد؟")) return;
+      sessionFiles.forEach(({ url }) => URL.revokeObjectURL(url));
+      sessionFiles.clear();
+      lastClearedMinutes.clear();
+      state = emptyState();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      render();
+    }
+
+    function exportData() {
+      const payload = {
+        departments: state.departments,
+        meetings: state.meetings.map(m => ({
+          ...m,
+          attachments: (m.attachments || []).map(({ id, name, type, size, uploadedAt }) => ({ id, name, type, size, uploadedAt }))
+        }))
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "meetings-backup.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function importData(e) {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(reader.result);
+          state.departments = Array.isArray(parsed.departments) ? parsed.departments : [];
+          state.meetings = Array.isArray(parsed.meetings) ? parsed.meetings : [];
+          state.view = { level: "home", deptId: null, meetingId: null, tab: "agenda" };
+          saveState();
+          render();
+        } catch {
+          alert("ملف JSON غير صالح.");
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = "";
+    }
+
+    // --- الأقسام ---
+    function addDept(e) {
+      e.preventDefault();
+      const input = document.getElementById("deptName");
+      const name = input.value.trim();
+      if (!name) return;
+      state.departments.push({ id: uid(), name });
+      input.value = "";
+      saveState();
+      render();
+    }
+
+    function deleteDept(deptId) {
+      if (!confirm("حذف القسم سيحذف جميع اجتماعاته. المتابعة؟")) return;
+      state.departments = state.departments.filter(d => d.id !== deptId);
+      state.meetings = state.meetings.filter(m => m.deptId !== deptId);
+      goHome();
+    }
+
+    // --- الاجتماعات ---
+    function addMeeting(e, deptId) {
+      e.preventDefault();
+      const title = document.getElementById("meetTitle").value.trim();
+      const date = document.getElementById("meetDate").value;
+      const isToday = document.getElementById("meetToday").checked;
+      if (!title || !date) return;
+      state.meetings.unshift({
+        id: uid(),
+        deptId,
+        title,
+        date,
+        isToday,
+        agenda: [],
+        minutes: [],
+        attachments: []
+      });
+      saveState();
+      render();
+    }
+
+    function deleteMeeting(meetingId, deptId) {
+      if (!confirm("حذف هذا الاجتماع؟")) return;
+      state.meetings = state.meetings.filter(m => m.id !== meetingId);
+      openDept(deptId);
+    }
+
+    // --- الأجندة والمحضر ---
+    function addAgendaItem(e, meetingId) {
+      e.preventDefault();
+      const topic = document.getElementById("agTopic").value.trim();
+      const presenter = document.getElementById("agPresenter").value.trim();
+      const duration = document.getElementById("agDuration").value.trim();
+      if (!topic) return;
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      meeting.agenda.push({ id: uid(), topic, presenter, duration });
+      saveState();
+      render();
+    }
+
+    function parsePastedAgenda(text) {
+      return text
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(line => {
+          const parts = line.split(/\t|\|/).map(p => p.trim());
+          return {
+            id: uid(),
+            topic: parts[0] || "",
+            presenter: parts[1] || "",
+            duration: parts[2] || ""
+          };
+        })
+        .filter(item => item.topic);
+    }
+
+    function pasteAgendaItems(meetingId) {
+      const area = document.getElementById("pasteAgendaText");
+      if (!area) return;
+      const items = parsePastedAgenda(area.value);
+      if (!items.length) {
+        alert("الصق بنداً واحداً على الأقل أولاً.");
+        return;
+      }
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      if (!meeting) return;
+      meeting.agenda.push(...items);
+      area.value = "";
+      saveState();
+      render();
+    }
+
+    function parsePastedMinutes(text) {
+      return text
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(Boolean)
+        .map(line => {
+          const c = line.split(/\t|\|/).map(p => p.trim());
+          return {
+            id: uid(),
+            topic: c[0] || "بند ملصوق",
+            discussion: c[1] || "",
+            decision: c[2] || "",
+            owner: c[3] || "",
+            timeline: c[4] || "",
+            status: ["قيد التنفيذ", "مكتمل", "متأخر", "مؤجل"].includes(c[5]) ? c[5] : "قيد التنفيذ"
+          };
+        });
+    }
+
+    function pasteMinutesRows(meetingId, clearFirst = false) {
+      const area = document.getElementById("pasteMinutesText");
+      if (!area) return;
+      const rows = parsePastedMinutes(area.value);
+      if (!rows.length) {
+        alert("الصق صفاً واحداً على الأقل من المحضر.");
+        return;
+      }
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      if (!meeting) return;
+      if (clearFirst && meeting.minutes.length) {
+        if (!confirm("تفريغ المحضر الحالي واستبداله بالمحضر الملصوق؟")) return;
+        lastClearedMinutes.set(meeting.id, JSON.parse(JSON.stringify(meeting.minutes)));
+        meeting.minutes = [];
+      }
+      meeting.minutes.push(...rows);
+      area.value = "";
+      saveState();
+      render();
+    }
+
+    function convertAgendaToMinute(meetingId, agendaId) {
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      const item = meeting.agenda.find(a => a.id === agendaId);
+      if (!item) return;
+      meeting.minutes.push({
+        id: uid(),
+        topic: item.topic,
+        discussion: "",
+        decision: "",
+        owner: item.presenter || "",
+        timeline: item.duration || "",
+        status: "قيد التنفيذ"
+      });
+      state.view.tab = "minutes";
+      saveState();
+      render();
+    }
+
+    function deleteAgendaItem(meetingId, agendaId) {
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      meeting.agenda = meeting.agenda.filter(a => a.id !== agendaId);
+      saveState();
+      render();
+    }
+
+    function updateMinute(meetingId, minuteId, field, value) {
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      const row = meeting.minutes.find(r => r.id === minuteId);
+      if (!row) return;
+      row[field] = value;
+      saveState();
+    }
+
+    function deleteMinute(meetingId, minuteId) {
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      meeting.minutes = meeting.minutes.filter(r => r.id !== minuteId);
+      saveState();
+      render();
+    }
+
+    function restoreClearedMinutes(meetingId) {
+      const backup = lastClearedMinutes.get(meetingId);
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      if (!backup || !meeting) return;
+      meeting.minutes = backup;
+      lastClearedMinutes.delete(meetingId);
+      saveState();
+      render();
+    }
+
+    function pullPreviousDecision(currentMeetingId, sourceMeetingTitle, minute) {
+      const meeting = state.meetings.find(m => m.id === currentMeetingId);
+      meeting.agenda.push({
+        id: uid(),
+        topic: `متابعة: ${minute.topic} (${sourceMeetingTitle})`,
+        presenter: minute.owner || "",
+        duration: minute.timeline || ""
+      });
+      state.view.tab = "agenda";
+      saveState();
+      render();
+    }
+
+    // --- المرفقات PDF / Word ---
+    function handleFileUpload(e, meetingId) {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      if (!meeting) return;
+
+      meeting.attachments = meeting.attachments || [];
+      const allowedExt = [".pdf", ".doc", ".docx"];
+      let addedCount = 0;
+
+      for (const file of files) {
+        const lower = file.name.toLowerCase();
+        if (!allowedExt.some(ext => lower.endsWith(ext))) {
+          alert(`الملف "${file.name}" غير مدعوم. يُسمح فقط بـ PDF أو Word.`);
+          continue;
+        }
+        const id = uid();
+        const url = URL.createObjectURL(file);
+        sessionFiles.set(id, { file, url });
+        meeting.attachments.push({
+          id,
+          name: file.name,
+          type: file.type || "document",
+          size: file.size,
+          uploadedAt: new Date().toLocaleDateString("ar")
+        });
+        addedCount++;
+      }
+
+      const autoClear = document.getElementById("autoClearMinutes")?.checked ?? true;
+      if (addedCount > 0 && autoClear && (meeting.minutes || []).length > 0) {
+        const ok = confirm("تم إرفاق ملف المحضر. هل تريد تفريغ بنود المحضر الحالية في البرنامج تلقائياً؟");
+        if (ok) {
+          lastClearedMinutes.set(meeting.id, JSON.parse(JSON.stringify(meeting.minutes)));
+          meeting.minutes = [];
+        }
+      }
+
+      saveState();
+      render();
+      e.target.value = "";
+    }
+
+    function previewAttachment(attId) {
+      const entry = sessionFiles.get(attId);
+      const box = document.getElementById("previewBox");
+      if (!entry) {
+        box.innerHTML = `<p>هذا المرفق مسجل من جلسة سابقة؛ أعد اختيار الملف من جهازك لمعاينته أو تحميله.</p>`;
+        return;
+      }
+      const isPdf = entry.file.name.toLowerCase().endsWith(".pdf");
+      if (isPdf) {
+        box.innerHTML = `
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+            <strong>معاينة: ${escapeHtml(entry.file.name)}</strong>
+            <button onclick="document.getElementById('previewBox').innerHTML=''">إغلاق</button>
+          </div>
+          <iframe class="doc-frame" src="${entry.url}"></iframe>
+        `;
+      } else {
+        box.innerHTML = `
+          <p>معاينة ملفات Word مباشرة غير مدعومة في المتصفح؛ يمكنك تحميل الملف:
+            <a href="${entry.url}" download="${escapeHtml(entry.file.name)}">${escapeHtml(entry.file.name)}</a>
+          </p>
+        `;
+      }
+    }
+
+    function downloadAttachment(attId, name) {
+      const entry = sessionFiles.get(attId);
+      if (!entry) {
+        alert("الملف غير متاح في الذاكرة المؤقتة لهذه الجلسة. أعد إرفاقه للتحميل.");
+        return;
+      }
+      const a = document.createElement("a");
+      a.href = entry.url;
+      a.download = name;
+      a.click();
+    }
+
+    function deleteAttachment(meetingId, attId) {
+      const meeting = state.meetings.find(m => m.id === meetingId);
+      meeting.attachments = (meeting.attachments || []).filter(a => a.id !== attId);
+      const entry = sessionFiles.get(attId);
+      if (entry) {
+        URL.revokeObjectURL(entry.url);
+        sessionFiles.delete(attId);
+      }
+      saveState();
+      render();
+    }
+
+    function escapeHtml(str) {
+      return String(str || "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    function render() {
+      const nav = document.getElementById("breadcrumbs");
+      const app = document.getElementById("app");
+      const { level, deptId, meetingId, tab } = state.view;
+
+      const dept = state.departments.find(d => d.id === deptId);
+      const meeting = state.meetings.find(m => m.id === meetingId);
+
+      const crumbs = [`<button onclick="goHome()">الرئيسية</button>`];
+      if (dept) crumbs.push(`<span>/</span><button onclick="openDept('${dept.id}')">${escapeHtml(dept.name)}</button>`);
+      if (meeting) crumbs.push(`<span>/</span><strong>${escapeHtml(meeting.title)}</strong>`);
+      nav.innerHTML = crumbs.join(" ");
+
+      if (level === "home" || !dept) {
+        app.innerHTML = `
+          <div class="panel">
+            <h2>الأقسام والجهات</h2>
+            <form class="row-form" onsubmit="addDept(event)">
+              <input id="deptName" placeholder="اسم القسم (مثال: الموارد البشرية، المالية)" required />
+              <button class="primary" type="submit">+ إضافة قسم</button>
+            </form>
+            ${state.departments.length ? `
+              <div class="grid">
+                ${state.departments.map(d => {
+                  const deptMeetings = state.meetings.filter(m => m.deptId === d.id);
+                  const todayCount = deptMeetings.filter(m => m.isToday).length;
+                  return `
+                    <div class="card">
+                      <strong>${escapeHtml(d.name)}</strong>
+                      <small>عدد الاجتماعات: ${deptMeetings.length} ${todayCount ? `• اجتماع اليوم: ${todayCount}` : ""}</small>
+                      <div style="display:flex;gap:8px;margin-top:auto;">
+                        <button class="primary" onclick="openDept('${d.id}')">فتح الاجتماعات</button>
+                        <button class="danger" onclick="deleteDept('${d.id}')">حذف</button>
+                      </div>
+                    </div>
+                  `;
+                }).join("")}
+              </div>
+            ` : `<div class="empty">لا توجد أقسام بعد. أضف أول قسم للبدء.</div>`}
+          </div>
+        `;
+        return;
+      }
+
+      if (level === "dept" || !meeting) {
+        const list = state.meetings.filter(m => m.deptId === dept.id);
+        app.innerHTML = `
+          <div class="panel">
+            <h2>اجتماعات: ${escapeHtml(dept.name)}</h2>
+            <form class="row-form" onsubmit="addMeeting(event, '${dept.id}')">
+              <input id="meetTitle" placeholder="عنوان الاجتماع" required />
+              <input id="meetDate" type="date" required />
+              <label style="display:flex;align-items:center;gap:6px;">
+                <input id="meetToday" type="checkbox" style="width:auto;" /> اجتماع اليوم
+              </label>
+              <button class="primary" type="submit">+ إضافة اجتماع</button>
+            </form>
+            ${list.length ? `
+              <div class="grid">
+                ${list.map(m => `
+                  <div class="card">
+                    <div>
+                      ${m.isToday ? `<span class="badge">اجتماع اليوم</span>` : `<span class="badge">${escapeHtml(m.date)}</span>`}
+                    </div>
+                    <strong>${escapeHtml(m.title)}</strong>
+                    <small>التاريخ: ${escapeHtml(m.date)} • الأجندة: ${m.agenda.length} • المحضر: ${m.minutes.length}</small>
+                    <div style="display:flex;gap:8px;margin-top:auto;">
+                      <button class="primary" onclick="openMeeting('${dept.id}', '${m.id}', 'agenda')">فتح الاجتماع</button>
+                      <button class="danger" onclick="deleteMeeting('${m.id}', '${dept.id}')">حذف</button>
+                    </div>
+                  </div>
+                `).join("")}
+              </div>
+            ` : `<div class="empty">لا توجد اجتماعات مسجلة لهذا القسم بعد.</div>`}
+          </div>
+        `;
+        return;
+      }
+
+      const prevMeetings = state.meetings.filter(m => m.deptId === dept.id && m.id !== meeting.id && m.minutes.length);
+
+      app.innerHTML = `
+        <div class="panel">
+          <h2>${escapeHtml(meeting.title)} <small>(${escapeHtml(meeting.date)})</small></h2>
+          <div class="tabs no-print">
+            <button class="${tab === "agenda" ? "active" : ""}" onclick="openMeeting('${dept.id}','${meeting.id}','agenda')">1. الأجندة (${meeting.agenda.length})</button>
+            <button class="${tab === "minutes" ? "active" : ""}" onclick="openMeeting('${dept.id}','${meeting.id}','minutes')">2. المحضر والقرارات (${meeting.minutes.length})</button>
+            <button class="${tab === "prev" ? "active" : ""}" onclick="openMeeting('${dept.id}','${meeting.id}','prev')">3. بنود من اجتماعات سابقة (${prevMeetings.reduce((s,m)=>s+m.minutes.length,0)})</button>
+            <button class="${tab === "files" ? "active" : ""}" onclick="openMeeting('${dept.id}','${meeting.id}','files')">4. مرفقات PDF / Word (${(meeting.attachments||[]).length})</button>
+          </div>
+
+          ${tab === "agenda" ? `
+            <form class="row-form no-print" onsubmit="addAgendaItem(event, '${meeting.id}')">
+              <input id="agTopic" placeholder="نقطة النقاش / البند" required />
+              <input id="agPresenter" placeholder="المقدم / المسؤول المقترح" />
+              <input id="agDuration" placeholder="المدة / التنفيذ" />
+              <button class="primary" type="submit">+ إضافة بند</button>
+            </form>
+            <div class="card no-print" style="margin-bottom:14px;">
+              <strong>لصق سريع للأجندة من الخارج</strong>
+              <small>سطر لكل بند — اختياري: البند | المسؤول | المدة</small>
+              <textarea id="pasteAgendaText" placeholder="مثال: مراجعة التوظيف | سارة | أسبوع&#10;اعتماد الميزانية | خالد | 3 أيام"></textarea>
+              <button class="primary" type="button" onclick="pasteAgendaItems('${meeting.id}')">إدراج البنود الملصوقة</button>
+            </div>
+            ${meeting.agenda.length ? `
+              <table>
+                <thead><tr><th>البند</th><th>المسؤول</th><th>المدة</th><th class="no-print">إجراءات</th></tr></thead>
+                <tbody>
+                  ${meeting.agenda.map(a => `
+                    <tr>
+                      <td>${escapeHtml(a.topic)}</td>
+                      <td>${escapeHtml(a.presenter)}</td>
+                      <td>${escapeHtml(a.duration)}</td>
+                      <td class="no-print">
+                        <button class="primary" onclick="convertAgendaToMinute('${meeting.id}','${a.id}')">تحويل إلى محضر</button>
+                        <button class="danger" onclick="deleteAgendaItem('${meeting.id}','${a.id}')">حذف</button>
+                      </td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            ` : `<div class="empty">أضف بنود الأجندة أو الصقها من الخارج أو اسحب بنوداً من الاجتماعات السابقة.</div>`}
+          ` : ""}
+
+          ${tab === "minutes" ? `
+            <div class="card no-print" style="margin-bottom:14px;">
+              <strong>لصق محضر أو جدول من Excel / Word</strong>
+              <small>الترتيب: البند | النقاش | القرار | المسؤول | مدة التنفيذ | الحالة</small>
+              <textarea id="pasteMinutesText" placeholder="الصق الجدول أو النص هنا..."></textarea>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button class="primary" type="button" onclick="pasteMinutesRows('${meeting.id}', false)">إضافة إلى المحضر</button>
+                <button type="button" onclick="pasteMinutesRows('${meeting.id}', true)">استبدال المحضر الحالي</button>
+                ${lastClearedMinutes.has(meeting.id) ? `<button type="button" onclick="restoreClearedMinutes('${meeting.id}')">استرجاع المحضر المفرّغ</button>` : ""}
+              </div>
+            </div>
+            ${meeting.minutes.length ? `
+              <table>
+                <thead><tr><th>البند</th><th>النقاش</th><th>القرار</th><th>المسؤول</th><th>مدة التنفيذ</th><th>الحالة</th><th class="no-print">حذف</th></tr></thead>
+                <tbody>
+                  ${meeting.minutes.map(r => `
+                    <tr>
+                      <td><strong>${escapeHtml(r.topic)}</strong></td>
+                      <td><textarea onchange="updateMinute('${meeting.id}','${r.id}','discussion',this.value)">${escapeHtml(r.discussion)}</textarea></td>
+                      <td><textarea onchange="updateMinute('${meeting.id}','${r.id}','decision',this.value)">${escapeHtml(r.decision)}</textarea></td>
+                      <td><input value="${escapeHtml(r.owner)}" onchange="updateMinute('${meeting.id}','${r.id}','owner',this.value)" /></td>
+                      <td><input value="${escapeHtml(r.timeline)}" onchange="updateMinute('${meeting.id}','${r.id}','timeline',this.value)" /></td>
+                      <td>
+                        <select onchange="updateMinute('${meeting.id}','${r.id}','status',this.value)">
+                          ${["قيد التنفيذ","مكتمل","متأخر","مؤجل"].map(st => `<option ${r.status===st?"selected":""}>${st}</option>`).join("")}
+                        </select>
+                      </td>
+                      <td class="no-print"><button class="danger" onclick="deleteMinute('${meeting.id}','${r.id}')">حذف</button></td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+            ` : `<div class="empty">لا توجد قرارات في المحضر بعد. حوّل بنوداً من الأجندة أو الصق محضراً من الخارج.</div>`}
+          ` : ""}
+
+          ${tab === "prev" ? `
+            ${prevMeetings.length ? prevMeetings.map(pm => `
+              <div class="card" style="margin-bottom:10px;">
+                <strong>${escapeHtml(pm.title)} (${escapeHtml(pm.date)})</strong>
+                ${pm.minutes.map(item => `
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--border);padding-top:8px;">
+                    <div>
+                      <div><strong>${escapeHtml(item.topic)}</strong> — <span class="badge">${escapeHtml(item.status)}</span></div>
+                      <small>المسؤول: ${escapeHtml(item.owner || "—")} • المدة: ${escapeHtml(item.timeline || "—")}</small>
+                    </div>
+                    <button class="primary" onclick='pullPreviousDecision(${JSON.stringify(meeting.id)}, ${JSON.stringify(pm.title)}, ${JSON.stringify(item)})'>+ إضافة لأجندة اليوم</button>
+                  </div>
+                `).join("")}
+              </div>
+            `).join("") : `<div class="empty">لا توجد قرارات سابقة في اجتماعات أقدم لنفس القسم.</div>`}
+          ` : ""}
+
+          ${tab === "files" ? `
+            <div class="no-print" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px;">
+              <label class="btn-label primary">
+                رفع ملف PDF أو Word (.doc, .docx)
+                <input type="file" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden onchange="handleFileUpload(event, '${meeting.id}')" />
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:6px;">
+                <input id="autoClearMinutes" type="checkbox" checked style="width:auto;" />
+                تفريغ المحضر تلقائياً بعد رفع الملف
+              </label>
+              ${lastClearedMinutes.has(meeting.id) ? `
+                <button type="button" onclick="restoreClearedMinutes('${meeting.id}')">استرجاع المحضر المفرّغ</button>
+              ` : ""}
+            </div>
+            ${(meeting.attachments||[]).length ? `
+              <table>
+                <thead><tr><th>اسم الملف</th><th>التاريخ</th><th class="no-print">إجراءات</th></tr></thead>
+                <tbody>
+                  ${meeting.attachments.map(att => `
+                    <tr>
+                      <td>${escapeHtml(att.name)}</td>
+                      <td>${escapeHtml(att.uploadedAt)}</td>
+                      <td class="no-print">
+                        <button onclick="previewAttachment('${att.id}')">معاينة</button>
+                        <button onclick="downloadAttachment('${att.id}','${escapeHtml(att.name)}')">تحميل</button>
+                        <button class="danger" onclick="deleteAttachment('${meeting.id}','${att.id}')">حذف</button>
+                      </td>
+                    </tr>
+                  `).join("")}
+                </tbody>
+              </table>
+              <div id="previewBox" class="preview-box"></div>
+            ` : `<div class="empty">لم يتم إرفاق أي ملفات PDF أو Word لهذا الاجتماع.</div>`}
+          ` : ""}
+        </div>
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>
