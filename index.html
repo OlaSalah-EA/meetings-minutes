@@ -14,6 +14,7 @@
       --primary-hover: #1e40af;
       --border: #dce3ec;
       --danger: #b91c1c;
+      --ok: #0f766e;
     }
     * { box-sizing: border-box; }
     body {
@@ -38,6 +39,8 @@
     }
     .brand h1 { margin: 0; font-size: 18px; }
     .brand small { color: var(--muted); }
+    .status-ok { color: var(--ok); font-weight: 600; }
+    .status-err { color: var(--danger); font-weight: 600; }
     .toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
     button, .btn-label {
       border: 1px solid var(--border);
@@ -158,10 +161,11 @@
   <header>
     <div class="brand">
       <h1>نظام إدارة الاجتماعات والمحاضر</h1>
-      <small id="storageNote">جاهز للبدء — بدون بيانات تجريبية</small>
+      <small id="syncNote">جاري الاتصال بالشيت...</small>
     </div>
     <div class="toolbar no-print">
       <button onclick="goHome()">الرئيسية</button>
+      <button onclick="syncFromCloud(true)">تحديث من السحابة</button>
       <button onclick="exportData()">تصدير JSON</button>
       <label class="btn-label">
         استيراد JSON
@@ -178,36 +182,112 @@
   </main>
 
   <script>
+    // ضع رابط Google Apps Script Web App هنا (ينتهي بـ /exec)
+    const API_URL = "PUT_YOUR_WEB_APP_URL_HERE";
+
     const STORAGE_KEY = "meetings_system_v1_clean";
-    const sessionFiles = new Map();       // fileId -> { file, url }
-    const lastClearedMinutes = new Map(); // meetingId -> minutes[]
+    const VIEW_KEY = "meetings_system_v1_view";
+    const sessionFiles = new Map();
+    const lastClearedMinutes = new Map();
 
-    const emptyState = () => ({
-      departments: [],
-      meetings: [],
-      view: { level: "home", deptId: null, meetingId: null, tab: "agenda" }
-    });
+    const emptyData = () => ({ departments: [], meetings: [] });
+    const defaultView = () => ({ level: "home", deptId: null, meetingId: null, tab: "agenda" });
 
-    let state = loadState();
+    let state = {
+      ...loadLocalData(),
+      view: loadLocalView()
+    };
 
-    function loadState() {
+    function setSyncStatus(text, type = "") {
+      const el = document.getElementById("syncNote");
+      if (!el) return;
+      el.textContent = text;
+      el.className = type === "ok" ? "status-ok" : type === "err" ? "status-err" : "";
+    }
+
+    function loadLocalData() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
-        if (!raw) return emptyState();
+        if (!raw) return emptyData();
         const parsed = JSON.parse(raw);
         return {
           departments: Array.isArray(parsed.departments) ? parsed.departments : [],
-          meetings: Array.isArray(parsed.meetings) ? parsed.meetings : [],
-          view: parsed.view || { level: "home", deptId: null, meetingId: null, tab: "agenda" }
+          meetings: Array.isArray(parsed.meetings) ? parsed.meetings : []
         };
       } catch {
-        return emptyState();
+        return emptyData();
       }
     }
 
+    function loadLocalView() {
+      try {
+        const raw = localStorage.getItem(VIEW_KEY);
+        return raw ? JSON.parse(raw) : defaultView();
+      } catch {
+        return defaultView();
+      }
+    }
+
+    function saveLocalView() {
+      localStorage.setItem(VIEW_KEY, JSON.stringify(state.view));
+    }
+
+    async function syncFromCloud(showAlert = false) {
+      if (!API_URL || API_URL.includes("PUT_YOUR_WEB_APP_URL_HERE")) {
+        setSyncStatus("محفوظ محلياً فقط — أضف رابط API_URL للربط بالشيت", "err");
+        return;
+      }
+      try {
+        setSyncStatus("جاري جلب أحدث البيانات...");
+        const res = await fetch(API_URL + "?t=" + Date.now());
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const cloud = await res.json();
+        state.departments = Array.isArray(cloud.departments) ? cloud.departments : [];
+        state.meetings = Array.isArray(cloud.meetings) ? cloud.meetings : [];
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          departments: state.departments,
+          meetings: state.meetings
+        }));
+        setSyncStatus("متزامن مع Google Sheets ✓", "ok");
+        render();
+      } catch (err) {
+        setSyncStatus("تعذر التحديث من الشيت (تعمل النسخة المحلية)", "err");
+        if (showAlert) alert("تعذر الاتصال بـ Google Sheets: " + err.message);
+      }
+    }
+
+    let saveTimer = null;
     function saveState() {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      document.getElementById("storageNote").textContent = "محفوظ محلياً في المتصفح";
+      const dataOnly = {
+        departments: state.departments,
+        meetings: state.meetings.map(m => ({
+          ...m,
+          attachments: (m.attachments || []).map(({ id, name, type, size, uploadedAt }) => ({ id, name, type, size, uploadedAt }))
+        }))
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(dataOnly));
+      saveLocalView();
+
+      if (!API_URL || API_URL.includes("PUT_YOUR_WEB_APP_URL_HERE")) {
+        setSyncStatus("محفوظ محلياً (لم يُضبط رابط الشيت)", "err");
+        return;
+      }
+
+      setSyncStatus("جاري الحفظ في الشيت...");
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(async () => {
+        try {
+          await fetch(API_URL, {
+            method: "POST",
+            mode: "no-cors",
+            headers: { "Content-Type": "text/plain;charset=utf-8" },
+            body: JSON.stringify(dataOnly)
+          });
+          setSyncStatus("تم الإرسال والحفظ في Google Sheets ✓", "ok");
+        } catch {
+          setSyncStatus("فشل الحفظ السحابي (محفوظ محلياً مؤقتاً)", "err");
+        }
+      }, 400);
     }
 
     function uid() {
@@ -215,30 +295,32 @@
     }
 
     function goHome() {
-      state.view = { level: "home", deptId: null, meetingId: null, tab: "agenda" };
-      saveState();
+      state.view = defaultView();
+      saveLocalView();
       render();
     }
 
     function openDept(deptId) {
       state.view = { level: "dept", deptId, meetingId: null, tab: "agenda" };
-      saveState();
+      saveLocalView();
       render();
     }
 
     function openMeeting(deptId, meetingId, tab = "agenda") {
       state.view = { level: "meeting", deptId, meetingId, tab };
-      saveState();
+      saveLocalView();
       render();
     }
 
     function clearAllData() {
-      if (!confirm("سيتم حذف جميع الأقسام والاجتماعات والقرارات نهائياً. هل أنت متأكد؟")) return;
+      if (!confirm("سيتم حذف جميع الأقسام والاجتماعات والقرارات من التطبيق والشيت نهائياً. هل أنت متأكد؟")) return;
       sessionFiles.forEach(({ url }) => URL.revokeObjectURL(url));
       sessionFiles.clear();
       lastClearedMinutes.clear();
-      state = emptyState();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      state.departments = [];
+      state.meetings = [];
+      state.view = defaultView();
+      saveState();
       render();
     }
 
@@ -268,7 +350,7 @@
           const parsed = JSON.parse(reader.result);
           state.departments = Array.isArray(parsed.departments) ? parsed.departments : [];
           state.meetings = Array.isArray(parsed.meetings) ? parsed.meetings : [];
-          state.view = { level: "home", deptId: null, meetingId: null, tab: "agenda" };
+          state.view = defaultView();
           saveState();
           render();
         } catch {
@@ -295,6 +377,7 @@
       if (!confirm("حذف القسم سيحذف جميع اجتماعاته. المتابعة؟")) return;
       state.departments = state.departments.filter(d => d.id !== deptId);
       state.meetings = state.meetings.filter(m => m.deptId !== deptId);
+      saveState();
       goHome();
     }
 
@@ -322,6 +405,7 @@
     function deleteMeeting(meetingId, deptId) {
       if (!confirm("حذف هذا الاجتماع؟")) return;
       state.meetings = state.meetings.filter(m => m.id !== meetingId);
+      saveState();
       openDept(deptId);
     }
 
@@ -345,12 +429,7 @@
         .filter(Boolean)
         .map(line => {
           const parts = line.split(/\t|\|/).map(p => p.trim());
-          return {
-            id: uid(),
-            topic: parts[0] || "",
-            presenter: parts[1] || "",
-            duration: parts[2] || ""
-          };
+          return { id: uid(), topic: parts[0] || "", presenter: parts[1] || "", duration: parts[2] || "" };
         })
         .filter(item => item.topic);
     }
@@ -359,10 +438,7 @@
       const area = document.getElementById("pasteAgendaText");
       if (!area) return;
       const items = parsePastedAgenda(area.value);
-      if (!items.length) {
-        alert("الصق بنداً واحداً على الأقل أولاً.");
-        return;
-      }
+      if (!items.length) { alert("الصق بنداً واحداً على الأقل أولاً."); return; }
       const meeting = state.meetings.find(m => m.id === meetingId);
       if (!meeting) return;
       meeting.agenda.push(...items);
@@ -394,10 +470,7 @@
       const area = document.getElementById("pasteMinutesText");
       if (!area) return;
       const rows = parsePastedMinutes(area.value);
-      if (!rows.length) {
-        alert("الصق صفاً واحداً على الأقل من المحضر.");
-        return;
-      }
+      if (!rows.length) { alert("الصق صفاً واحداً على الأقل من المحضر."); return; }
       const meeting = state.meetings.find(m => m.id === meetingId);
       if (!meeting) return;
       if (clearFirst && meeting.minutes.length) {
@@ -545,10 +618,7 @@
 
     function downloadAttachment(attId, name) {
       const entry = sessionFiles.get(attId);
-      if (!entry) {
-        alert("الملف غير متاح في الذاكرة المؤقتة لهذه الجلسة. أعد إرفاقه للتحميل.");
-        return;
-      }
+      if (!entry) { alert("الملف غير متاح في الذاكرة المؤقتة لهذه الجلسة. أعد إرفاقه للتحميل."); return; }
       const a = document.createElement("a");
       a.href = entry.url;
       a.download = name;
@@ -559,10 +629,7 @@
       const meeting = state.meetings.find(m => m.id === meetingId);
       meeting.attachments = (meeting.attachments || []).filter(a => a.id !== attId);
       const entry = sessionFiles.get(attId);
-      if (entry) {
-        URL.revokeObjectURL(entry.url);
-        sessionFiles.delete(attId);
-      }
+      if (entry) { URL.revokeObjectURL(entry.url); sessionFiles.delete(attId); }
       saveState();
       render();
     }
@@ -786,6 +853,7 @@
     }
 
     render();
+    syncFromCloud(false);
   </script>
 </body>
 </html>
